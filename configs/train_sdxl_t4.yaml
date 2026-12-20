@@ -1,0 +1,55 @@
+# SDXL LoRA preset for a 15 GB GPU (Google Colab T4).
+# Ran successfully once on a T4: 16-image character dataset, 500 steps, about 57 minutes.
+# Differences from train_sdxl.yaml: 768px, rank 32, no text-encoder training, plain AdamW.
+# Prepare your dataset with --resolution 768 to match.
+# SDXL Face/Identity LoRA Training Configuration
+# Targets Google Colab Pro L4 (24 GB VRAM) and A100 (40/80 GB VRAM)
+
+base_model: "stabilityai/stable-diffusion-xl-base-1.0"
+vae_model: "madebyollin/sdxl-vae-fp16-fix"
+model_type: "sdxl"
+
+dataset_dir: "data/processed"
+output_dir: "outputs/sdxl_identity_lora"
+
+trigger_word: "sks person"
+validation_prompt: "sks person, portrait photo, soft natural lighting, sharp focus, 85mm lens"
+num_validation_images: 1
+
+resolution: 768
+rank: 32
+alpha: 32
+lora_dropout: 0.05
+
+# Text encoder LoRA improves identity/trigger binding
+train_text_encoder: false
+text_encoder_rank: 16
+text_encoder_lr: 2.0e-5
+
+# Optimizer: "adamw8bit" (default), "prodigy" (set learning_rate: 1.0), or "adamw"
+optimizer: "adamw"
+learning_rate: 1.0e-4
+lr_scheduler: "cosine"
+lr_warmup_steps: 50
+max_train_steps: 500
+batch_size: 1
+gradient_accumulation: 4
+
+# Diffusion training options
+snr_gamma: 5.0          # Min-SNR loss weighting for sharper facial detail
+noise_offset: 0.05      # Improves contrast, deep shadows, and bright highlights
+caption_dropout: 0.1    # Improves prompt controllability and reduces overfitting
+random_flip: true       # Horizontal flip augmentation for pose generalization
+cache_latents: true     # Pre-encodes VAE latents to cut VRAM & speed up training
+
+# "auto" selects bf16 on Ampere+ (L4/A100) and fp16 on Turing (T4)
+mixed_precision: "auto"
+gradient_checkpointing: true
+use_8bit_adam: false
+use_xformers: false
+use_tensorboard: true
+
+seed: 42
+checkpoint_every: 100
+checkpoints_total_limit: 6
+resume_from_checkpoint: null

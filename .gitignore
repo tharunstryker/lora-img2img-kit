@@ -1,0 +1,23 @@
+# Datasets & model outputs
+data/*
+!data/README.md
+outputs/
+*.safetensors
+*.ckpt
+*.pt
+*.bin
+
+# Environment & secrets
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Logs & OS files
+logs/
+runs/
+.DS_Store
+Thumbs.db

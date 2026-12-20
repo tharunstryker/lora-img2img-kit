@@ -1,0 +1,48 @@
+# SD 1.5 Face/Identity LoRA Training Configuration
+# Designed for fast, low-cost smoke tests on Google Colab T4 (16 GB VRAM)
+
+base_model: "stable-diffusion-v1-5/stable-diffusion-v1-5"
+vae_model: null
+model_type: "sd15"
+
+dataset_dir: "data/processed"
+output_dir: "outputs/sd15_identity_lora"
+
+trigger_word: "sks person"
+validation_prompt: "sks person, portrait photo, soft natural lighting, sharp focus"
+num_validation_images: 2
+
+resolution: 512
+rank: 16
+alpha: 16
+lora_dropout: 0.05
+
+train_text_encoder: true
+text_encoder_rank: 16
+text_encoder_lr: 2.0e-5
+
+optimizer: "adamw8bit"
+learning_rate: 1.0e-4
+lr_scheduler: "cosine"
+lr_warmup_steps: 25
+max_train_steps: 300
+batch_size: 1
+gradient_accumulation: 4
+
+snr_gamma: 5.0
+noise_offset: 0.05
+caption_dropout: 0.1
+random_flip: true
+cache_latents: true
+
+# "auto" selects bf16 on Ampere+ (L4/A100) and fp16 on Turing (T4)
+mixed_precision: "auto"
+gradient_checkpointing: true
+use_8bit_adam: true
+use_xformers: false
+use_tensorboard: true
+
+seed: 42
+checkpoint_every: 100
+checkpoints_total_limit: 6
+resume_from_checkpoint: null
