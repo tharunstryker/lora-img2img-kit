@@ -44,6 +44,9 @@ def test_infer_model_type() -> None:
     assert infer_model_type("stabilityai/stable-diffusion-xl-base-1.0") == "sdxl"
     assert infer_model_type("stable-diffusion-v1-5/stable-diffusion-v1-5") == "sd15"
     assert infer_model_type("/content/drive/MyDrive/excel_models/sd15") == "sd15"
+    assert infer_model_type("SG161222/RealVisXL_V5.0") == "sdxl"
+    assert infer_model_type("/content/models/juggernautXL") == "sdxl"
+    assert infer_model_type("/content/data/xlsx_stuff/sd15") == "sd15"
 
 
 def test_detect_lora_type() -> None:

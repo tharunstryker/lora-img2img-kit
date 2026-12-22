@@ -40,14 +40,15 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-_SDXL_NAME_RE = re.compile(r"sdxl|(?<![a-z0-9])xl(?![a-z0-9])")
+_SDXL_NAME_RE = re.compile(r"sdxl|xl(?![a-z])")
 
 
 def infer_model_type(base_model: str) -> str:
     """Infer 'sdxl' or 'sd15' from the base model name or path.
 
-    Matches 'sdxl' or a standalone 'xl' token (e.g. 'stable-diffusion-xl-base-1.0'),
-    so paths such as '.../excel/...' are not mistaken for SDXL.
+    Matches 'sdxl' or 'xl' not followed by a letter (e.g. 'stable-diffusion-xl-base-1.0',
+    'RealVisXL_V5.0', 'juggernautXL'), so paths such as '.../excel/...' or 'xlsx' are not
+    mistaken for SDXL. If a model name still fools it, pass --model_type explicitly.
     """
     return "sdxl" if _SDXL_NAME_RE.search(base_model.lower()) else "sd15"
 
@@ -306,6 +307,12 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
         help="Hugging Face model ID or local path for the base model.",
     )
     parser.add_argument(
+        "--model_type",
+        choices=["sdxl", "sd15"],
+        default=None,
+        help="Force the model family. Default: guessed from the --base_model name.",
+    )
+    parser.add_argument(
         "--vae_model",
         type=str,
         default=None,
@@ -399,7 +406,7 @@ def main() -> None:
     if not args.image.exists():
         raise FileNotFoundError(f"Input path does not exist: {args.image}")
 
-    model_type = infer_model_type(args.base_model)
+    model_type = args.model_type or infer_model_type(args.base_model)
     target_long_side = args.max_side or (1024 if model_type == "sdxl" else 512)
 
     vae_model = args.vae_model

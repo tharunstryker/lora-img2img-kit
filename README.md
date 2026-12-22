@@ -2,7 +2,7 @@
 
 Train a **character or identity LoRA** for Stable Diffusion XL or SD 1.5, then generate with it
 (text-to-image and image-to-image). Built around Hugging Face `diffusers` + `peft`, driven by a
-YAML config, and designed to run on a free-tier-sized GPU (Google Colab T4).
+YAML config, and tested on a Google Colab T4.
 
 ## In plain English
 
@@ -13,23 +13,47 @@ YAML config, and designed to run on a free-tier-sized GPU (Google Colab T4).
 - **img2img**: start from an existing image instead of noise. `strength` controls how far the result
   moves away from it.
 
-## Status: what has and has not been run
+## Supported models and test status
 
-Run successfully on a Google Colab **T4** (Python 3.13, one dataset of 16 images of one character):
+This is a one-person project. Everything marked **Tested** was run once on a Google Colab **T4**
+(Python 3.13) with one dataset: 16 AI-generated images of one character. Everything marked **Not tested**
+exists in the code but has never been run, for the reason given. If you test one, please update the row
+(or open an issue/PR with what you saw).
 
-| What | Result |
-|---|---|
-| SD 1.5, 512px, 400 steps | about 13 minutes |
-| SDXL, 768px, 500 steps (`configs/train_sdxl_t4.yaml`) | about 57 minutes |
-| Text-to-image with the trained LoRA, with and without it (4 seeds), run as notebook code | the LoRA gave a consistent subject; SDXL clearly better than SD 1.5 |
-| Same, in new scenes (cafe, forest, street) | worked on SDXL |
-| `prepare_dataset.py`, `caption.py`, `train_lora.py` | worked; dataset unit tests pass |
+| Item | Status | Why it is not tested, or how to test it |
+|---|---|---|
+| SDXL base, 768px, `configs/train_sdxl_t4.yaml` | **Tested** | 500 steps in about 57 min. The LoRA gave one consistent face across 4 seeds. |
+| SD 1.5 base, 512px, `configs/train_sd15.yaml` | **Tested** | 400 steps in about 13 min. It learned the look, not the exact face. |
+| Text-to-image with the trained LoRA | **Tested** | Run as notebook code: with/without LoRA grid, and cafe/forest/street scenes (SDXL). |
+| `prepare_dataset.py`, `caption.py`, `train_lora.py` | **Tested** | Ran on Colab; dataset unit tests pass. |
+| `scripts/txt2img.py` | Not tested | Written after the notebook tests, wrapping the same calls. Test: notebook Cells 7-8. |
+| `scripts/img2img.py` | Not tested | The author's tests were text-to-image only. Test: run it on a reference image at strength 0.4-0.8. |
+| `scripts/compare_checkpoints.py` | Not tested | Never run; it needs img2img to work first. |
+| Several LoRAs at once / strength sweeps (img2img) | Not tested | Part of the untested `img2img.py`. |
+| SDXL at 1024px, `configs/train_sdxl.yaml` | Not tested | Needs about 24 GB of GPU memory; only a 15 GB T4 was available. |
+| L4 / A100 / H100 GPUs | Not tested | The author's Colab plan only offered the T4. |
+| Fine-tunes of SDXL / SD 1.5 in diffusers format (RealVisXL, Juggernaut XL, Realistic Vision) | Not tested | Same architecture as the base models, so it should work, but no non-base model has been trained yet. Test: set `base_model` and `model_type` in the config. |
+| Pony / Illustrious (SDXL-based) | Not tested | Same reason as above. |
+| Single-file `.safetensors` checkpoints via `scripts/convert_checkpoint.py` | Not tested | The family detection is unit-tested, but the conversion itself (diffusers `from_single_file`) was written without diffusers or a GPU at hand and has never run. It needs several GB of disk. Test: convert one checkpoint, then train 100 steps on it. |
+| Resume from a checkpoint (`--resume_from_checkpoint latest`) | Not tested | The runs finished without a disconnect. |
+| Automatic fallback from the 8-bit optimizer to AdamW | Not tested | Added after bitsandbytes crashed on Colab; the T4 runs used AdamW directly. |
+| TensorBoard logging | Not tested | Never opened. |
+| Flux, SD 3 / 3.5, SD 2.x | **Not supported** | Different architectures that need their own training code. Flux also needs a 24 GB-class GPU. The processed dataset folder (image + `.txt` per image) is the standard layout, so other trainers can read it. |
 
-**Not run yet** (the code exists, but treat it as untested): the `scripts/txt2img.py` script itself (it wraps
-the same calls that worked as notebook code, and the notebook's Cells 7-8 use it), `img2img.py` (including
-sweeps and multiple LoRAs), `compare_checkpoints.py`, resuming from a checkpoint, the automatic fallback from
-the 8-bit optimizer to AdamW (added after that optimizer failed on Colab; the T4 runs used AdamW directly),
-SDXL at 1024px, L4/A100/H100 GPUs, TensorBoard logging. This is a one-person test on one dataset, not a benchmark.
+### Using a single-file checkpoint (Civitai and similar)
+
+The scripts read diffusers-format folders, so convert the file once (needs a few GB of free disk):
+
+```bash
+python scripts/convert_checkpoint.py --input realvisxl.safetensors --output models/realvisxl
+# or just check what it is first:
+python scripts/convert_checkpoint.py --input realvisxl.safetensors --dry_run
+```
+
+Then set `base_model: "models/realvisxl"` and `model_type: "sdxl"` in your config, and pass
+`--base_model models/realvisxl` to the generation scripts (add `--model_type sdxl` if the folder name does not
+contain "xl"). In the notebook, put the folder in `CUSTOM_BASE` (Cell 2). Only `.safetensors` files are accepted.
+Remember this path is **not tested** yet (see the table).
 
 ## Quickstart (Google Colab)
 

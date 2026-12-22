@@ -154,6 +154,8 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Text-to-image with an optional trained LoRA.")
     p.add_argument("--base_model", default="stabilityai/stable-diffusion-xl-base-1.0",
                    help="Hugging Face model ID or local path of the base model.")
+    p.add_argument("--model_type", choices=["sdxl", "sd15"], default=None,
+                   help="Force the model family. Default: guessed from the --base_model name.")
     p.add_argument("--vae_model", default=None,
                    help="Optional VAE. Defaults to madebyollin/sdxl-vae-fp16-fix for SDXL.")
     p.add_argument("--lora_path", type=Path, default=None,
@@ -179,7 +181,7 @@ def main() -> None:
     """Entry point."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
     args = parse_args()
-    model_type = infer_model_type(args.base_model)
+    model_type = args.model_type or infer_model_type(args.base_model)
     width = args.width or (1024 if model_type == "sdxl" else 512)
     height = args.height or (1024 if model_type == "sdxl" else 512)
     if width % 8 or height % 8:
