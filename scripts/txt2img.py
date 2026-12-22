@@ -5,6 +5,9 @@ This is the main way to use a character or identity LoRA: describe a new scene i
 the prompt and the LoRA supplies the person. Use --compare_base to also render the
 same seeds WITHOUT the LoRA so you can see what the LoRA changes.
 
+Families: sd15 and sdxl are tested. flux and sd3 are EXPERIMENTAL here (never run by the author;
+they need a 24 GB-class GPU, or --cpu_offload and patience).
+
 Examples:
     python scripts/txt2img.py \
         --base_model stabilityai/stable-diffusion-xl-base-1.0 \
@@ -34,12 +37,8 @@ from diffusers import AutoencoderKL, AutoPipelineForText2Image
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from img2img import (
-    infer_model_type,
-    letterbox_tile,
-    resolve_lora_safetensors,
-    validate_lora_matches_base,
-)
+from img2img import letterbox_tile, resolve_lora_safetensors, validate_lora_matches_base
+from models import FAMILIES, ModelFamily, get_family, infer_family
 
 logger = logging.getLogger(__name__)
 
@@ -69,30 +68,39 @@ def parse_seeds(spec: str) -> list[int]:
     return seeds
 
 
-def pick_dtype() -> torch.dtype:
-    """bf16 on Ampere or newer GPUs, fp16 on older ones (a T4 only emulates bf16, slowly)."""
+def pick_dtype(family: ModelFamily) -> torch.dtype:
+    """bf16 on Ampere or newer GPUs, fp16 on older ones (a T4 only emulates bf16, slowly).
+
+    Flux and SD 3 are meant to run in bf16, so they always use it on a GPU.
+    """
     if not torch.cuda.is_available():
         return torch.float32
+    if family.key in ("flux", "sd3"):
+        return torch.bfloat16
     return torch.bfloat16 if torch.cuda.get_device_capability()[0] >= 8 else torch.float16
 
 
 def load_pipeline(
     base_model: str,
-    model_type: str,
+    family: ModelFamily,
     vae_model: str | None,
     disable_safety_checker: bool,
+    cpu_offload: bool,
 ) -> AutoPipelineForText2Image:
     """Load the base text-to-image pipeline on the best available device."""
-    dtype = pick_dtype()
+    dtype = pick_dtype(family)
     kwargs: dict[str, object] = {"torch_dtype": dtype}
     if vae_model:
         logger.info("Loading VAE: %s", vae_model)
         kwargs["vae"] = AutoencoderKL.from_pretrained(vae_model, torch_dtype=dtype)
-    if disable_safety_checker and model_type == "sd15":
+    if disable_safety_checker and family.key == "sd15":
         kwargs["safety_checker"] = None
     logger.info("Loading base pipeline: %s (%s)", base_model, dtype)
     pipe = AutoPipelineForText2Image.from_pretrained(base_model, **kwargs)
-    pipe = pipe.to("cuda" if torch.cuda.is_available() else "cpu")
+    if cpu_offload:
+        pipe.enable_model_cpu_offload()   # slower, but fits big models on smaller GPUs
+    else:
+        pipe = pipe.to("cuda" if torch.cuda.is_available() else "cpu")
     pipe.set_progress_bar_config(disable=True)
     return pipe
 
@@ -107,16 +115,20 @@ def render(
     steps: int,
     guidance: float,
     lora_scale: float | None,
+    family: ModelFamily,
 ) -> list[Image.Image]:
     """Render one image per seed. lora_scale=None means no LoRA scaling is passed."""
     device = pipe.device
     images: list[Image.Image] = []
     for seed in seeds:
         generator = torch.Generator(device=device).manual_seed(seed)
-        extra = {} if lora_scale is None else {"cross_attention_kwargs": {"scale": lora_scale}}
+        extra: dict[str, object] = {}
+        if lora_scale is not None:
+            extra[family.lora_kwarg] = {"scale": lora_scale}
+        if family.supports_negative_prompt and negative_prompt:
+            extra["negative_prompt"] = negative_prompt
         result = pipe(
             prompt,
-            negative_prompt=negative_prompt or None,
             width=width,
             height=height,
             num_inference_steps=steps,
@@ -154,7 +166,7 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Text-to-image with an optional trained LoRA.")
     p.add_argument("--base_model", default="stabilityai/stable-diffusion-xl-base-1.0",
                    help="Hugging Face model ID or local path of the base model.")
-    p.add_argument("--model_type", choices=["sdxl", "sd15"], default=None,
+    p.add_argument("--model_type", choices=list(FAMILIES), default=None,
                    help="Force the model family. Default: guessed from the --base_model name.")
     p.add_argument("--vae_model", default=None,
                    help="Optional VAE. Defaults to madebyollin/sdxl-vae-fp16-fix for SDXL.")
@@ -165,10 +177,12 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
                    help="Prompt. Repeat the flag to render several prompts.")
     p.add_argument("--negative_prompt", default=DEFAULT_NEGATIVE)
     p.add_argument("--seeds", default="42", help="Seeds, e.g. '42', '1,2,3' or '1-4'.")
-    p.add_argument("--width", type=int, default=None, help="Default: 1024 (SDXL) or 512 (SD 1.5).")
-    p.add_argument("--height", type=int, default=None, help="Default: 1024 (SDXL) or 512 (SD 1.5).")
-    p.add_argument("--steps", type=int, default=30)
-    p.add_argument("--guidance", type=float, default=7.0)
+    p.add_argument("--width", type=int, default=None, help="Default: 512 (SD 1.5), 1024 (SDXL, Flux, SD 3).")
+    p.add_argument("--height", type=int, default=None, help="Default: 512 (SD 1.5), 1024 (SDXL, Flux, SD 3).")
+    p.add_argument("--steps", type=int, default=None, help="Default depends on the model family.")
+    p.add_argument("--guidance", type=float, default=None, help="Default depends on the model family.")
+    p.add_argument("--cpu_offload", action="store_true",
+                   help="Keep weights on the CPU and move parts to the GPU as needed (for big models).")
     p.add_argument("--compare_base", action="store_true",
                    help="Also render the same seeds without the LoRA (first row of the grid).")
     p.add_argument("--disable_safety_checker", action="store_true",
@@ -181,32 +195,39 @@ def main() -> None:
     """Entry point."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
     args = parse_args()
-    model_type = args.model_type or infer_model_type(args.base_model)
-    width = args.width or (1024 if model_type == "sdxl" else 512)
-    height = args.height or (1024 if model_type == "sdxl" else 512)
+    family = get_family(args.model_type or infer_family(args.base_model))
+    if family.status != "tested":
+        logger.warning("%s is EXPERIMENTAL here: this path has never been run by the author.", family.label)
+    width = args.width or family.default_size
+    height = args.height or family.default_size
+    steps = args.steps or family.default_steps
+    guidance = args.guidance if args.guidance is not None else family.default_guidance
     if width % 8 or height % 8:
         raise ValueError("--width and --height must be multiples of 8.")
     seeds = parse_seeds(args.seeds)
 
     lora_file: Path | None = None
     if args.lora_path is not None:
-        validate_lora_matches_base(args.lora_path, model_type)
+        if family.key in ("sdxl", "sd15"):
+            validate_lora_matches_base(args.lora_path, family.key)
+        else:
+            logger.warning("Skipping the LoRA/base compatibility check (only available for SDXL and SD 1.5).")
         lora_file = resolve_lora_safetensors(args.lora_path)
     elif args.compare_base:
         raise ValueError("--compare_base needs --lora_path.")
 
     vae_model = args.vae_model
-    if vae_model is None and model_type == "sdxl":
+    if vae_model is None and family.key == "sdxl":
         vae_model = "madebyollin/sdxl-vae-fp16-fix"
 
-    pipe = load_pipeline(args.base_model, model_type, vae_model, args.disable_safety_checker)
+    pipe = load_pipeline(args.base_model, family, vae_model, args.disable_safety_checker, args.cpu_offload)
 
     base_rows: dict[str, list[Image.Image]] = {}
     if args.compare_base:
         for i, prompt in enumerate(args.prompt):
             logger.info("Rendering %d base images (no LoRA) for prompt %d", len(seeds), i)
             imgs = render(pipe, prompt, args.negative_prompt, seeds, width, height,
-                          args.steps, args.guidance, None)
+                          steps, guidance, None, family)
             base_rows[prompt] = imgs
             save_images(imgs, seeds, args.output_dir, f"p{i}_base",
                         {"prompt": prompt, "lora": None, "base_model": args.base_model})
@@ -218,12 +239,13 @@ def main() -> None:
     grid_rows: list[list[Image.Image]] = []
     for i, prompt in enumerate(args.prompt):
         logger.info("Rendering %d images for prompt %d: %s", len(seeds), i, prompt)
-        imgs = render(pipe, prompt, args.negative_prompt, seeds, width, height, args.steps,
-                      args.guidance, args.lora_scale if lora_file else None)
+        imgs = render(pipe, prompt, args.negative_prompt, seeds, width, height, steps,
+                      guidance, args.lora_scale if lora_file else None, family)
         save_images(imgs, seeds, args.output_dir, f"p{i}_lora" if lora_file else f"p{i}",
                     {"prompt": prompt, "negative_prompt": args.negative_prompt,
                      "lora": str(lora_file) if lora_file else None, "lora_scale": args.lora_scale,
-                     "base_model": args.base_model, "steps": args.steps, "guidance": args.guidance})
+                     "base_model": args.base_model, "steps": steps, "guidance": guidance,
+                     "family": family.key})
         if prompt in base_rows:
             grid_rows.append(base_rows[prompt])
         grid_rows.append(imgs)

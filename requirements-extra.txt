@@ -1,0 +1,6 @@
+# Extra packages for the EXPERIMENTAL Flux / SD 3 path (scripts/train.py wraps the official diffusers scripts).
+# Not needed for SD 1.5 / SDXL.
+datasets>=2.19
+sentencepiece
+protobuf
+# prodigyopt   # only if you set optimizer: "prodigy"

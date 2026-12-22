@@ -15,6 +15,15 @@ YAML config, and tested on a Google Colab T4.
 
 ## Supported models and test status
 
+**How support works.** Models are registered in `scripts/models.py`. There are three levels:
+
+1. **Built-in trainer, tested:** SD 1.5 and SDXL (`scripts/train_lora.py`).
+2. **Official-script wrapper, experimental:** Flux and SD 3 / 3.5. We do not re-implement these trainers.
+   `scripts/train.py` converts your dataset, downloads the official Hugging Face diffusers script that matches your
+   installed diffusers version, checks that every flag we pass exists in it, and launches it.
+3. **Dataset export only:** anything else. `scripts/export_dataset.py` writes your images + captions in the Hugging Face
+   or kohya layout, so you can train with another tool.
+
 This is a one-person project. Everything marked **Tested** was run once on a Google Colab **T4**
 (Python 3.13) with one dataset: 16 AI-generated images of one character. Everything marked **Not tested**
 exists in the code but has never been run, for the reason given. If you test one, please update the row
@@ -26,6 +35,10 @@ exists in the code but has never been run, for the reason given. If you test one
 | SD 1.5 base, 512px, `configs/train_sd15.yaml` | **Tested** | 400 steps in about 13 min. It learned the look, not the exact face. |
 | Text-to-image with the trained LoRA | **Tested** | Run as notebook code: with/without LoRA grid, and cafe/forest/street scenes (SDXL). |
 | `prepare_dataset.py`, `caption.py`, `train_lora.py` | **Tested** | Ran on Colab; dataset unit tests pass. |
+| `scripts/train.py` (the single entry point; SD 1.5 / SDXL path) | Not tested | Only the printed command was checked (`--dry_run`); it simply launches `train_lora.py`, which is tested. |
+| Flux LoRA training via `scripts/train.py --config configs/train_flux.yaml` | Not tested | Needs a 24 GB-class GPU and a gated model; the author only had a 15 GB T4. **Checked without a GPU:** every flag we pass exists in the official v0.32.2 script, and the exported dataset loads through `datasets.load_dataset` exactly as that script does. Test: rent an A100/4090, accept the FLUX license, run the command. |
+| SD 3 / 3.5 LoRA training via `scripts/train.py --config configs/train_sd3.yaml` | Not tested | Same reasons as Flux (24 GB-class GPU, gated model). Same no-GPU checks passed. |
+| Generating with Flux / SD 3 LoRAs (`txt2img.py`) | Not tested | Family-specific arguments (LoRA scale, no negative prompt for Flux, bf16, `--cpu_offload`) were checked against a fake pipeline only. |
 | `scripts/txt2img.py` | Not tested | Written after the notebook tests, wrapping the same calls. Test: notebook Cells 7-8. |
 | `scripts/img2img.py` | Not tested | The author's tests were text-to-image only. Test: run it on a reference image at strength 0.4-0.8. |
 | `scripts/compare_checkpoints.py` | Not tested | Never run; it needs img2img to work first. |
@@ -38,7 +51,7 @@ exists in the code but has never been run, for the reason given. If you test one
 | Resume from a checkpoint (`--resume_from_checkpoint latest`) | Not tested | The runs finished without a disconnect. |
 | Automatic fallback from the 8-bit optimizer to AdamW | Not tested | Added after bitsandbytes crashed on Colab; the T4 runs used AdamW directly. |
 | TensorBoard logging | Not tested | Never opened. |
-| Flux, SD 3 / 3.5, SD 2.x | **Not supported** | Different architectures that need their own training code. Flux also needs a 24 GB-class GPU. The processed dataset folder (image + `.txt` per image) is the standard layout, so other trainers can read it. |
+| SD 2.x, Kolors, PixArt, Lumina, HunyuanDiT and other families | **Not supported yet** | No entry in the registry. See "Adding a model family" below. `export_dataset.py` still gives you a dataset any other trainer can read. |
 
 ### Using a single-file checkpoint (Civitai and similar)
 
@@ -54,6 +67,26 @@ Then set `base_model: "models/realvisxl"` and `model_type: "sdxl"` in your confi
 `--base_model models/realvisxl` to the generation scripts (add `--model_type sdxl` if the folder name does not
 contain "xl"). In the notebook, put the folder in `CUSTOM_BASE` (Cell 2). Only `.safetensors` files are accepted.
 Remember this path is **not tested** yet (see the table).
+
+### Training Flux or SD 3 (experimental)
+
+```bash
+pip install -r requirements-extra.txt
+huggingface-cli login                      # the models are gated: accept their license on huggingface.co first
+python scripts/train.py --config configs/train_flux.yaml --dataset_dir data/processed --output_dir outputs/flux_lora --dry_run
+```
+
+Drop `--dry_run` to actually train. The dry run prints the exact command and proves the official script accepts
+every flag, without touching a GPU. Expect a 24 GB-class GPU. Afterwards generate with
+`scripts/txt2img.py --base_model black-forest-labs/FLUX.1-dev --lora_path outputs/flux_lora --cpu_offload ...`.
+
+### Adding a model family
+
+1. Add a `ModelFamily` entry to `scripts/models.py` (name pattern, trainer, LoRA-scale argument, defaults).
+2. If the Hugging Face diffusers repo has `examples/dreambooth/train_dreambooth_lora_<model>.py`, put its file name in
+   `example_script` and add a `configs/train_<model>.yaml`. Run `train.py --dry_run` against the real script first.
+3. Add the row to the table above and mark it **Not tested** until someone has trained with it.
+4. Run `pytest tests/`.
 
 ## Quickstart (Google Colab)
 

@@ -21,3 +21,6 @@ logs/
 runs/
 .DS_Store
 Thumbs.db
+
+# official diffusers scripts downloaded by scripts/train.py
+scripts/_official/
