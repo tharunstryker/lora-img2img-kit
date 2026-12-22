@@ -34,7 +34,7 @@ def test_load_sdxl_config() -> None:
     assert cfg.noise_offset == pytest.approx(0.05)
     assert cfg.cache_latents is True
     assert cfg.optimizer == "adamw8bit"
-    assert cfg.checkpoints_total_limit == 4
+    assert cfg.checkpoints_total_limit == 6
 
 
 def test_load_sd15_config() -> None:
