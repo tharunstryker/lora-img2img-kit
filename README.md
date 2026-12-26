@@ -51,6 +51,7 @@ exists in the code but has never been run, for the reason given. If you test one
 | Resume from a checkpoint (`--resume_from_checkpoint latest`) | Not tested | The runs finished without a disconnect. |
 | Automatic fallback from the 8-bit optimizer to AdamW | Not tested | Added after bitsandbytes crashed on Colab; the T4 runs used AdamW directly. |
 | TensorBoard logging | Not tested | Never opened. |
+| Running outside Colab: a local PC or a rented GPU server (RunPod, Vast.ai, Lambda...) | Not tested | Plain Python scripts, so it should work anywhere with an NVIDIA GPU and a CUDA build of PyTorch, but the author only ran it on Colab. Test: follow the command-line quickstart. Windows, macOS (Apple GPU), AMD GPUs and CPU-only machines are not supported or tested; training needs an NVIDIA GPU. |
 | SD 2.x, Kolors, PixArt, Lumina, HunyuanDiT and other families | **Not supported yet** | No entry in the registry. See "Adding a model family" below. `export_dataset.py` still gives you a dataset any other trainer can read. |
 
 ### Using a single-file checkpoint (Civitai and similar)
@@ -97,6 +98,8 @@ every flag, without touching a GPU. Expect a 24 GB-class GPU. Afterwards generat
    `sdxl_t4` (better quality, about 1 hour).
 
 ## Quickstart (command line)
+
+Requirements: Python 3.10+ and an NVIDIA GPU. Only tested on Google Colab so far (see the status table).
 
 ```bash
 pip install -r requirements.txt        # install a CUDA build of torch first if you do not have one
